@@ -227,7 +227,58 @@ img {
 }
 
 
+.timer-container {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 16px;
+}
+
+#timer-canvas {
+    display: block;
+}
 
 
+.timer-controls {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 20px;
+}
 
+.timer-btn {
+    padding: 8px 18px;
+    font-family: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #ffffff;
+    background-color: #5e35b1;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color 0.2s ease, opacity 0.2s ease;
+}
 
+.timer-btn:hover:not(:disabled) {
+    background-color: #4527a0;
+}
+
+.timer-btn--secondary {
+    color: #333333;
+    background-color: #fbc02d;
+}
+
+.timer-btn--secondary:hover:not(:disabled) {
+    background-color: #f9a825;
+}
+
+.timer-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#questions-list.is-paused {
+    filter: blur(6px);
+    opacity: 0.5;
+    pointer-events: none;
+    user-select: none;
+}

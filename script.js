@@ -1,9 +1,20 @@
+// Обрана технологія: Canvas API + requestAnimationFrame.
+
+
 // Обраний фреймворк: Vue 3.
 // так як дл мене це все в новинку я звернувся до ШІ за порадою
 // що саме мені обратиі в чому  перевага обраного варіанта, ось
 // що він мені сказав
 //Обґрунтування: Vue дозволяє працювати з існиючою HTML-розміткою
 //через директиви без необхідності компіляції JSX через Babel у браузері.
+
+
+const QUESTION_TIME_LIMIT = 25;
+let timerCanvas = null;
+let timerCtx = null;
+
+let timerAnimationId = null;
+let lastFrameTime = null;
 
 console.log('script.js підключено');
 
@@ -33,6 +44,7 @@ const DB_NAME = 'QuizDB';
 const DB_VERSION = 1;
 const STORE_NAME = 'results';
 
+//Відкриває базу даних QuizDB та створює object store 'results' при першому запуску
 function openDB() {
     return new Promise((resolve, reject) => {
         if (!window.indexedDB) {
@@ -54,6 +66,7 @@ function openDB() {
     });
 }
 
+//Додає новий результат або оновлює існуючий запис у сховищі
 async function addItem(item) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -64,6 +77,7 @@ async function addItem(item) {
     });
 }
 
+// Повертає масив усіх збережених результатів проходжень із IndexedDB
 async function getAllItems() {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -74,6 +88,7 @@ async function getAllItems() {
     });
 }
 
+// Видаляє конкретний результат зі сховища за його унікальним id
 async function deleteItem(id) {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -84,6 +99,7 @@ async function deleteItem(id) {
     });
 }
 
+// Одноразово переносить раніше збережені результати з localStorage в IndexedDB
 async function migrateFromLocalStorage() {
     if (localStorage.getItem('migrated') === 'true') {
         return;
@@ -103,7 +119,7 @@ async function migrateFromLocalStorage() {
 }
 
 const QuizQuestion = {
-    props: ['question', 'options', 'questionIndex'], 
+    props: ['question', 'options', 'questionIndex', 'disabled'], 
     emits: ['answer'],
     template: `
         <div class="quiz-question-item">
@@ -116,6 +132,7 @@ const QuizQuestion = {
                         :id="'q-' + questionIndex + '-opt-' + optIndex" 
                         :name="'question-' + questionIndex" 
                         :value="option" 
+                        :disabled="disabled"
                         @change="$emit('answer', option)"
                     >
                     <label :for="'q-' + questionIndex + '-opt-' + optIndex">
@@ -140,7 +157,11 @@ const quizApp = Vue.createApp({
             isAnswering: false,
             quizQuestions: [],
             results:[],
-            dbError: ''
+            dbError: '' ,
+            timeLeft: QUESTION_TIME_LIMIT,
+            isTimerPaused: false,  
+            isQuizFinished: false, 
+            quizRunId: 0
         };
     },
 
@@ -154,9 +175,12 @@ const quizApp = Vue.createApp({
     methods: {
         handleAnswer(selectedOption, correctAnswer) {
 
-            if (this.isAnswering) return; 
+            if (this.isAnswering || this.isTimerPaused) return;
+ 
             this.isAnswering = true;
-            
+            this.stopTimer();
+            this.isTimerPaused = false;
+
             let isCorrect = (selectedOption === correctAnswer);
             
             if (isCorrect) {
@@ -166,16 +190,186 @@ const quizApp = Vue.createApp({
             
 
             setTimeout(() => {
-                if (this.currentQuestionIndex < this.quizQuestions.length - 1) {
-                    this.currentQuestionIndex++; 
-                    this.isAnswering = false; 
-                } else {
-                    this.saveResult();
-                    alert(`Вікторину завершено! Твій рахунок: ${this.score} з ${this.quizQuestions.length}`);
-                }
+                this.nextQuestionOrFinish();
             }, 500);
         },
-        
+
+        // Автоматична реакція, коли час на поточне питання вичерпано
+        handleTimeout() {
+            if (this.isAnswering || this.quizQuestions.length === 0) return;
+            this.isAnswering = true;
+            console.log(`Час на питання ${this.currentQuestionIndex + 1} вичерпано!`);
+
+            setTimeout(() => {
+                this.nextQuestionOrFinish();
+            }, 500);
+        },
+
+        // Перехід до наступного питання зі скиданням таймера або завершення вікторини
+        nextQuestionOrFinish() {
+            if (this.currentQuestionIndex < this.quizQuestions.length - 1) {
+                this.currentQuestionIndex++;
+                this.isAnswering = false;
+
+                // Беремо ліміт часу для нового питання і перезапускаємо анімацію
+                const nextQuestion = this.quizQuestions[this.currentQuestionIndex];
+                this.timeLeft = nextQuestion ? nextQuestion.timeLimit : QUESTION_TIME_LIMIT;
+                this.drawTimer();
+                this.startTimer();
+            } else {
+                this.stopTimer();
+                this.isQuizFinished = true;
+                this.isTimerPaused = false;
+                this.saveResult();
+                alert(`Вікторину завершено! Твій рахунок: ${this.score} з ${this.quizQuestions.length}`);
+            }
+        },
+
+        initTimerCanvas() {
+            timerCanvas = document.querySelector('#timer-canvas');
+            if (timerCanvas) {
+                timerCtx = timerCanvas.getContext('2d');
+                console.log('Canvas 2D-контекст отримано:', timerCtx);
+                this.drawTimer();
+            }
+        },
+
+        drawTimer() {
+            if (!timerCtx || !timerCanvas) return;
+
+            const width = timerCanvas.width;
+            const height = timerCanvas.height;
+            const centerX = width / 2;
+            const centerY = height / 2;
+            const radius = 48;
+
+
+            const currentQuestion = this.quizQuestions[this.currentQuestionIndex];
+            const maxTime = currentQuestion ? currentQuestion.timeLimit : QUESTION_TIME_LIMIT;
+            const ratio = Math.max(0, Math.min(1, this.timeLeft / maxTime));
+
+            timerCtx.clearRect(0, 0, width, height);
+            timerCtx.save();
+
+            timerCtx.beginPath();
+            timerCtx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+            timerCtx.strokeStyle = '#e0e0e0';
+            timerCtx.lineWidth = 10;
+            timerCtx.stroke();
+
+
+            let strokeColor = '#5e35b1';
+            if (ratio <= 0.25) {
+                strokeColor = '#b72c39';
+            } else if (ratio <= 0.5) {
+                strokeColor = '#fbc02d';
+            }
+
+            const startAngle = -Math.PI / 2;
+            const endAngle = startAngle + (Math.PI * 2 * ratio);
+
+            if (ratio > 0) {
+                timerCtx.beginPath();
+                timerCtx.arc(centerX, centerY, radius, startAngle, endAngle);
+                timerCtx.strokeStyle = strokeColor;
+                timerCtx.lineWidth = 10;
+                timerCtx.lineCap = 'round';
+                timerCtx.stroke();
+            }
+
+            timerCtx.textAlign = 'center';
+            timerCtx.textBaseline = 'middle';
+
+            timerCtx.font = '800 28px Nunito, sans-serif';
+            timerCtx.fillStyle = '#333333';
+            timerCtx.fillText(`${Math.ceil(this.timeLeft)}с`, centerX, centerY );
+
+
+            timerCtx.restore();
+        },
+        //Запуск циклу анімації таймера через requestAnimationFrame
+        startTimer() {
+            this.stopTimer(); 
+            lastFrameTime = null;
+            timerAnimationId = requestAnimationFrame(this.animateTimer);
+        },
+
+        // Зупинка поточного циклу анімації
+        stopTimer() {
+            if (timerAnimationId !== null) {
+                cancelAnimationFrame(timerAnimationId);
+                timerAnimationId = null;
+            }
+            lastFrameTime = null;
+        },
+
+        // Покадрове оновлення стану та перемальовування Canvas
+        animateTimer(timestamp) {
+            if (lastFrameTime === null) {
+                lastFrameTime = timestamp;
+            }
+
+            // Реальний час, що минув із попереднього кадру (у секундах)
+            const deltaSeconds = (timestamp - lastFrameTime) / 1000;
+            lastFrameTime = timestamp;
+
+            // Оновлюємо стан і перемальовуємо кадр (clearRect виконується всередині drawTimer)
+            this.timeLeft = Math.max(0, this.timeLeft - deltaSeconds);
+            this.drawTimer();
+
+            // Продовжуємо анімацію, поки не вийшов час
+            if (this.timeLeft > 0) {
+                timerAnimationId = requestAnimationFrame(this.animateTimer);
+            } else {
+                this.stopTimer();
+                this.handleTimeout();
+            }
+        },
+
+        //Постановка таймера на паузу або продовження відліку
+        toggleTimer() {
+            if (this.isQuizFinished || this.isAnswering || this.quizQuestions.length === 0) return;
+
+            if (this.isTimerPaused) {
+                this.isTimerPaused = false;
+                this.startTimer();
+            } else {
+                this.isTimerPaused = true;
+                this.stopTimer();
+            }
+        },
+
+        // Перезапуск вікторини та таймера з першого питання
+        restartQuiz() {
+            if (this.quizQuestions.length === 0) return;
+
+            this.stopTimer();
+            this.score = 0;
+            this.currentQuestionIndex = 0;
+            this.isAnswering = false;
+            this.isTimerPaused = false;
+            this.isQuizFinished = false;
+            this.quizRunId++;
+
+            this.timeLeft = this.quizQuestions[0]?.timeLimit || QUESTION_TIME_LIMIT;
+            this.drawTimer();
+            this.startTimer();
+        },
+
+        //Зупинка анімації при виході з вкладки/екрана та відновлення при поверненні
+        handleVisibilityChange() {
+            if (document.hidden) {
+                this.stopTimer();
+            } else if (
+                !this.isTimerPaused &&
+                !this.isQuizFinished &&
+                !this.isAnswering &&
+                this.quizQuestions.length > 0
+            ) {
+                this.startTimer();
+            }
+        },
+
        async loadResults() {
             try {
                 const items = await getAllItems();
@@ -243,9 +437,15 @@ const quizApp = Vue.createApp({
                     return {
                         question: qText,
                         options: allOptions,
-                        answer: correct
+                        answer: correct,
+                        timeLimit: QUESTION_TIME_LIMIT
                     };
                 });
+
+                this.timeLeft = this.quizQuestions[0]?.timeLimit || QUESTION_TIME_LIMIT;
+                this.drawTimer();
+                this.startTimer();
+
             } catch (error) {
                 console.error('Деталі помилки для розробника:', error);
                 alert("Не вдалося завантажити питання вікторини. Будь ласка, перевірте інтернет-з'єднання.");
@@ -253,6 +453,9 @@ const quizApp = Vue.createApp({
         }
     },
    async mounted() {
+
+        this.initTimerCanvas();
+        document.addEventListener('visibilitychange', this.handleVisibilityChange);
         try {
             await migrateFromLocalStorage();
             await this.loadResults();
@@ -261,7 +464,14 @@ const quizApp = Vue.createApp({
             this.dbError = 'Не вдалося відкрити локальну базу даних. Можливо, IndexedDB заблокована налаштуваннями браузера.';
         }
         this.loadQuizData();
+    },
+
+    // Коректне очищення ресурсів при знищенні екземпляра Vue
+    beforeUnmount() {
+        this.stopTimer();
+        document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     }
+
 });
 quizApp.mount('main');
 
