@@ -282,3 +282,100 @@ img {
     pointer-events: none;
     user-select: none;
 }
+
+
+/*Стилі для SPA-екранів*/
+#home-screen,
+#result-detail,
+#not-found {
+    padding: 32px;
+    border-radius: 12px;
+    text-align: center;
+    background-color: #ffffff;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.05);
+}
+
+.home-description {
+    font-size: 1.1rem;
+    color: #495057;
+    margin-bottom: 24px;
+}
+
+.category-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 28px;
+}
+
+.category-box label {
+    font-weight: 600;
+    color: #333333;
+}
+
+.category-select {
+    width: 100%;
+    max-width: 340px;
+    padding: 10px 14px;
+    font-family: inherit;
+    font-size: 1rem;
+    border: 2px solid #e0e0e0;
+    border-radius: 6px;
+    background-color: #f4f4f9;
+    color: #333333;
+    cursor: pointer;
+}
+
+.category-select:focus {
+    outline: none;
+    border-color: #5e35b1;
+}
+
+.home-actions {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.home-actions a.timer-btn,
+#result-detail a.timer-btn,
+#not-found a.timer-btn  {
+    text-decoration: none;
+    display: inline-block;
+}
+
+.card-actions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 12px;
+    gap: 8px;
+}
+
+.detail-link {
+    color: #5e35b1;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.detail-link:hover {
+    text-decoration: underline;
+}
+
+.detail-card {
+    text-align: left;
+    max-width: 480px;
+    margin: 0 auto;
+    line-height: 1.8;
+}
+
+.not-found-code {
+    font-size: 4rem;
+    font-weight: 800;
+    color: #5e35b1;
+    margin: 0 0 8px 0;
+    line-height: 1;
+}
+/* ^Стилі для SPA-екранів^ */

@@ -14,121 +14,156 @@
     <header>
         <h1>Вікторина</h1>
         <nav>
-            <a href="#current-question">Питання</a>
-            <a href="#history">Результати</a>
+            <a href="#/" data-link>Головна</a>
+            <a href="#/quiz" data-link>Вікторина</a>
+            <a href="#/results" data-link>Результати</a>
         </nav>
     </header>
     
-    <main>
+    <main id="app">
 
-        <section id="current-question"> 
-            <h2>Поточне питання</h2>
-
-            <div class="timer-container">
-                <canvas id="timer-canvas" width="120" height="120"></canvas>
-            </div>
-
-            <div class="timer-controls">
-                <button
-                    type="button"
-                    class="timer-btn"
-                    @click="toggleTimer"
-                    :disabled="isQuizFinished || quizQuestions.length === 0"
-                >
-                    {{ isTimerPaused ? 'Продовжити' : 'Пауза' }}
-                </button>
-                <button
-                    type="button"
-                    class="timer-btn timer-btn--secondary"
-                    @click="restartQuiz"
-                    :disabled="quizQuestions.length === 0"
-                >
-                    Почати спочатку
-                </button>
-            </div>
-
-            <p id="questions-count" style="margin-bottom: 20px;">
+        <!-- Екран 1: Стартова сторінка (маршрут '/') -->
+        <section id="home-screen" v-if="currentView === 'home'">
+            <h2>Ласкаво просимо до вікторини!</h2>
+            <p class="home-description">
+                Перевірте свої знання: на кожне із 10 питань відводиться 25 секунд.
             </p>
-            
-            <ul id="questions-list" :class="{ 'is-paused': isTimerPaused }" style="list-style: none; padding: 0;">
-                <quiz-question 
-                    v-for="(item, index) in quizQuestions" 
-                    :key="quizRunId + '-' + index"
-                    :question-index="index"
-                    :disabled="isTimerPaused || isQuizFinished"
-                    v-show="index === currentQuestionIndex" 
-                    :question="item.question"
-                    :options="item.options"
-                    @answer="handleAnswer($event, item.answer)">
-                </quiz-question>
-            </ul>
 
-            <div style="text-align: center; margin-top: 20px; font-size: 1.5rem; font-weight: bold; color: #5e35b1;">
-                Поточний рахунок: {{ score }}
+            <div class="category-box">
+                <label for="category-select">Оберіть категорію питань:</label>
+                <select id="category-select" v-model="selectedCategory" class="category-select">
+                    <option v-for="cat in categories" :key="cat.id" :value="cat.id">
+                        {{ cat.name }}
+                    </option>
+                </select>
+            </div>
+
+            <div class="home-actions">
+                <a href="#/quiz" data-link class="timer-btn">Почати вікторину</a>
+                <a href="#/results" data-link class="timer-btn timer-btn--secondary">Історія результатів</a>
             </div>
         </section>
-        
-        <!-- Блок поточного питання й варіантів відповіді -->
-<!-- <section id="current-question">
-        <h2>Поточне питання</h2>
-        
-    <form id="quiz-form">    
-            <p>Якою мовою написане питання?</p>
 
-    <div class="options">
+        <!-- Екран 2: Проходження вікторини (маршрут '/quiz') -->
+        <template v-else-if="currentView === 'quiz'">
+            <section id="current-question"> 
+                <h2>Поточне питання</h2>
 
-    <input type="radio" id="answer1" name="question1" value="українською" required>
-    <label for="answer1">українською <span class="status-icon"></span></label>
+                <div class="timer-container">
+                    <canvas id="timer-canvas" width="120" height="120"></canvas>
+                </div>
 
-    <input type="radio" id="answer2" name="question1" value="ukrainian" required>
-    <label for="answer2">ukrainian <span class="status-icon"></span></label>
+                <div class="timer-controls">
+                    <button
+                        type="button"
+                        class="timer-btn"
+                        @click="toggleTimer"
+                        :disabled="isQuizFinished || quizQuestions.length === 0"
+                    >
+                        {{ isTimerPaused ? 'Продовжити' : 'Пауза' }}
+                    </button>
+                    <button
+                        type="button"
+                        class="timer-btn timer-btn--secondary"
+                        @click="restartQuiz"
+                        :disabled="quizQuestions.length === 0"
+                    >
+                        Почати спочатку
+                    </button>
+                </div>
 
-    <input type="radio" id="answer3" name="question1" value="ukrainisch" required>
-    <label for="answer3">ukrainisch <span class="status-icon"></span></label>
+                <p v-if="isLoadingQuiz" style="text-align: center; color: #5e35b1; font-weight: 600;">
+                    Завантаження питань...
+                </p>
+                
+                <ul v-else id="questions-list" :class="{ 'is-paused': isTimerPaused }" style="list-style: none; padding: 0;">
+                    <quiz-question 
+                        v-for="(item, index) in quizQuestions" 
+                        :key="quizRunId + '-' + index"
+                        :question-index="index"
+                        :disabled="isTimerPaused || isQuizFinished"
+                        v-show="index === currentQuestionIndex" 
+                        :question="item.question"
+                        :options="item.options"
+                        @answer="handleAnswer($event, item.answer)">
+                    </quiz-question>
+                </ul>
 
-    <input type="radio" id="answer4" name="question1" value="ucraino" required>
-    <label for="answer4">ucraino <span class="status-icon"></span></label>
-    </div>
+                <div style="text-align: center; margin-top: 20px; font-size: 1.5rem; font-weight: bold; color: #5e35b1;">
+                    Поточний рахунок: {{ score }}
+                </div>
+            </section>
 
-        <div style="margin-top: 20px; display: flex; gap: 10px; justify-content: center;">
-            <button type="submit" id="submit-btn">Відповісти</button>
-            <button type="button" id="next-btn" style="display: none;">Наступне питання</button>
-        </div>
-    </form>
-</section> -->
-    
+            <!-- Блок прогресу проходження -->
+            <section id="progress" v-if="quizQuestions.length > 0">
+                <p class="question-number">Питання {{ currentQuestionIndex + 1 }} <span class="total">/ {{ quizQuestions.length }}</span></p>
+                <div class="progress-bar">
+                    <div class="progress-fill" :style="{ width: progressPercentage + '%' }"></div>
+                </div>
+            </section>
+        </template>
 
-    <!-- Блок прогресу проходження -->
-     <section id="progress" v-if="quizQuestions.length > 0">
-        <!-- <h2>Прогрес проходження</h2> -->
-        <p class="question-number">Питання {{currentQuestionIndex + 1}} <span class="total">/ {{quizQuestions.length}}</span></p>
-    <div class="progress-bar">
-        <div class="progress-fill" :style="{ width: progressPercentage + '%' }"></div>
-    </div>
-     </section>
+        <!-- Екран 3: Історія результатів (маршрут '/results') -->
+        <section id="history" v-else-if="currentView === 'results'">
+            <h2>Історія спроб</h2>
+            
+            <p v-if="dbError" style="color: #b72c39; background-color: #f8d7da; padding: 12px; border-radius: 6px; text-align: center;">
+                {{ dbError }}
+            </p>
 
-    <!-- Блок результатів/історії спроб -->
-     <section id="history">
-        <h2>Історія спроб</h2>
-        
-        <p v-if="dbError" style="color: #b72c39; background-color: #f8d7da; padding: 12px; border-radius: 6px; text-align: center;">
-            {{ dbError }}
-        </p>
+            <p v-if="results.length === 0" style="text-align: center; color: #666;">
+                Поки що немає збережених спроб. Пройдіть вікторину, щоб побачити результат!
+            </p>
 
-        <p v-if="results.length === 0" style="text-align: center; color: #666;">
-            Поки що немає збережених спроб. Пройдіть вікторину, щоб побачити результат!
-        </p>
+            <div class="history-grid" v-else>
+                <article v-for="(attempt, index) in results" :key="attempt.id">
+                    <h3>Спроба {{ index + 1 }}: {{ attempt.date }}</h3>
+                    <p>Результат: {{ attempt.score }}/{{ attempt.total }} балів</p>
+                    <p v-if="attempt.category">Категорія: {{ attempt.category }}</p>
+                    <div class="card-actions">
+                        <a :href="'#/results/' + attempt.id" data-link class="detail-link">Детальніше</a>
+                        <button type="button" @click="deleteResult(attempt.id)">Видалити</button>
+                    </div>
+                </article>
+            </div>
+        </section>
 
-        <div class="history-grid" v-else>
-            <article v-for="(attempt, index) in results" :key="attempt.id">
-                <h3>Спроба {{ index + 1 }}: {{ attempt.date }}</h3>
-                <p>Результат: {{ attempt.score }}/{{ attempt.total }} балів</p>
-                <button type="button" @click="deleteResult(attempt.id)">Видалити</button>
-            </article>
-        </div>
-    </section>
+        <!-- Екран 4: Деталі однієї спроби (маршрут '/results/:id') -->
+        <section id="result-detail" v-else-if="currentView === 'detail'">
+            <h2>Деталі спроби</h2>
+            <div v-if="selectedResult" class="detail-card">
+                <p><strong>ID запису в IndexedDB:</strong> #{{ selectedResult.id }}</p>
+                <p><strong>Дата проходження:</strong> {{ selectedResult.date }}</p>
+                <p><strong>Категорія:</strong> {{ selectedResult.category || 'Будь-яка категорія' }}</p>
+                <p><strong>Результат:</strong> {{ selectedResult.score }} з {{ selectedResult.total }} балів ({{ Math.round((selectedResult.score / selectedResult.total) * 100) }}%)</p>
+                <p>
+                    <strong>Оцінка:</strong>
+                    {{ selectedResult.score >= 8 ? 'Відмінний результат!' : selectedResult.score >= 5 ? 'Хороший результат!' : 'Варто спробувати ще раз' }}
+                </p>
+                <div class="card-actions" style="margin-top: 24px;">
+                    <a href="#/results" data-link class="timer-btn">← Назад до списку результатів</a>
+                    <button type="button" class="timer-btn timer-btn--secondary" @click="deleteSelectedResult(selectedResult.id)">
+                        Видалити запис
+                    </button>
+                </div>
+            </div>
+            <div v-else style="text-align: center;">
+                <p>Запис із таким ідентифікатором не знайдено в базі даних.</p>
+                <a href="#/results" data-link class="timer-btn">До історії спроб</a>
+            </div>
+        </section>
 
-     </main>
+        <!-- Екран 5: Сторінка 404 для неіснуючих маршрутів -->
+        <section id="not-found" v-else-if="currentView === 'not-found'">
+            <p class="not-found-code">404</p>
+            <h2>Сторінку не знайдено</h2>
+            <p class="home-description">
+                Маршруту <strong>{{ notFoundPath }}</strong> не існує в застосунку.
+            </p>
+            <a href="#/" data-link class="timer-btn">Повернутися на головну</a>
+        </section>
+
+    </main>
 
     <!-- Підвал -->
      <footer>
@@ -136,3 +171,4 @@
      </footer>
 </body>
 </html>
+

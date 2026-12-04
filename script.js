@@ -1,3 +1,7 @@
+//Обраний підхід маршрутизації: Hash-based роутинг
+//коректно працює при оновленні сторінки (F5) на вкладених
+//маршрутах та при локальному відкритті файлу без сервера.
+
 // Обрана технологія: Canvas API + requestAnimationFrame.
 
 
@@ -15,6 +19,38 @@ let timerCtx = null;
 
 let timerAnimationId = null;
 let lastFrameTime = null;
+
+
+const routes = [
+    { path: '/', view: (app) => app.renderHome() },
+    { path: '/quiz', view: (app) => app.renderQuiz() },
+    { path: '/results', view: (app) => app.renderResults() },
+    { path: '/results/:id', view: (app, params) => app.renderResultDetail(params.id) }
+];
+
+function matchRoute(path) {
+    const pathParts = path.split('/').filter(Boolean);
+
+    for (const route of routes) {
+        const routeParts = route.path.split('/').filter(Boolean);
+        if (routeParts.length !== pathParts.length) continue;
+
+        const params = {};
+        const isMatch = routeParts.every((part, i) => {
+            if (part.startsWith(':')) {
+                params[part.slice(1)] = pathParts[i];
+                return true;
+            }
+            return part === pathParts[i];
+        });
+
+        if (isMatch) {
+            return { view: route.view, params };
+        }
+    }
+
+    return null; 
+}
 
 console.log('script.js підключено');
 
@@ -74,6 +110,17 @@ async function addItem(item) {
         tx.objectStore(STORE_NAME).put(item);
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
+    });
+}
+
+// Повертає один конкретний запис за його унікальним числовим id із IndexedDB
+async function getItemById(id) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const request = tx.objectStore(STORE_NAME).get(Number(id));
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
     });
 }
 
@@ -152,6 +199,19 @@ const quizApp = Vue.createApp({
 
     data() {
         return {
+            currentView: 'home',       // Активний екран SPA ('home' | 'quiz' | 'results' | 'detail')
+            notFoundPath: '',
+            selectedCategory: '',      // Обрана категорія питань на стартовому екрані
+            categories: [
+                { id: '', name: 'Будь-яка категорія' },
+                { id: '9', name: 'Загальні знання' },
+                { id: '18', name: 'Комп’ютерні науки' },
+                { id: '21', name: 'Спорт' },
+                { id: '23', name: 'Історія' },
+                { id: '27', name: 'Тварини' }
+            ],
+            isLoadingQuiz: false,
+            selectedResult: null,
             score: 0,
             currentQuestionIndex: 0,
             isAnswering: false,
@@ -225,6 +285,7 @@ const quizApp = Vue.createApp({
             }
         },
 
+        // Отримання елемента Canvas та його 2D-контексту з початковим рендерингом
         initTimerCanvas() {
             timerCanvas = document.querySelector('#timer-canvas');
             if (timerCanvas) {
@@ -234,6 +295,7 @@ const quizApp = Vue.createApp({
             }
         },
 
+        // Відмальовування кругового таймера зворотного відліку на Canvas
         drawTimer() {
             if (!timerCtx || !timerCanvas) return;
 
@@ -244,20 +306,23 @@ const quizApp = Vue.createApp({
             const radius = 48;
 
 
+            // Розрахунок частки залишку часу (від 0 до 1) відносно ліміту поточного питання
             const currentQuestion = this.quizQuestions[this.currentQuestionIndex];
             const maxTime = currentQuestion ? currentQuestion.timeLimit : QUESTION_TIME_LIMIT;
             const ratio = Math.max(0, Math.min(1, this.timeLeft / maxTime));
 
+            // Очищення полотна перед малюванням нового кадру
             timerCtx.clearRect(0, 0, width, height);
             timerCtx.save();
 
+            // Фонове сіре кільце таймера
             timerCtx.beginPath();
             timerCtx.arc(centerX, centerY, radius, 0, Math.PI * 2);
             timerCtx.strokeStyle = '#e0e0e0';
             timerCtx.lineWidth = 10;
             timerCtx.stroke();
 
-
+// Динамічна зміна кольору дуги залежно від залишку часу (50% — жовтий, 25% — червоний)
             let strokeColor = '#5e35b1';
             if (ratio <= 0.25) {
                 strokeColor = '#b72c39';
@@ -265,6 +330,7 @@ const quizApp = Vue.createApp({
                 strokeColor = '#fbc02d';
             }
 
+            // Прогрес-дуга, що починається зверху і зменшується за годинниковою стрілкою
             const startAngle = -Math.PI / 2;
             const endAngle = startAngle + (Math.PI * 2 * ratio);
 
@@ -277,9 +343,9 @@ const quizApp = Vue.createApp({
                 timerCtx.stroke();
             }
 
+            // Відображення залишку секунд по центру кола
             timerCtx.textAlign = 'center';
             timerCtx.textBaseline = 'middle';
-
             timerCtx.font = '800 28px Nunito, sans-serif';
             timerCtx.fillStyle = '#333333';
             timerCtx.fillText(`${Math.ceil(this.timeLeft)}с`, centerX, centerY );
@@ -370,6 +436,108 @@ const quizApp = Vue.createApp({
             }
         },
 
+        // View 1: Стартовий екран ('/')
+        renderHome() {
+            this.stopTimer();
+            this.currentView = 'home';
+        },
+
+        // View 2: Екран проходження вікторини ('/quiz')
+        renderQuiz() {
+            this.stopTimer();
+            this.currentView = 'quiz';
+            this.score = 0;
+            this.currentQuestionIndex = 0;
+            this.isAnswering = false;
+            this.isTimerPaused = false;
+            this.isQuizFinished = false;
+            this.quizQuestions = [];
+            this.quizRunId++;
+            this.timeLeft = QUESTION_TIME_LIMIT;
+
+            // Чекаємо, поки Vue відмалює <canvas id="timer-canvas"> у DOM
+            this.$nextTick(() => {
+                this.initTimerCanvas();
+                this.loadQuizData();
+            });
+        },
+
+        // View 3: Історія результатів зі сховища IndexedDB ('/results')
+        async renderResults() {
+            this.stopTimer();
+            this.currentView = 'results';
+            await this.loadResults();
+        },
+
+        // View 4: Деталі однієї спроби за її id ('/results/:id')
+        async renderResultDetail(id) {
+            this.stopTimer();
+            this.currentView = 'detail';
+            this.selectedResult = null;
+
+            const numericId = Number(id);
+            if (!Number.isInteger(numericId) || numericId <= 0) {
+                return;
+            }
+
+            // Шукаємо в завантаженому списку або запитуємо конкретний запис із IndexedDB
+            const cached = this.results.find(item => item.id === numericId);
+            if (cached) {
+                this.selectedResult = cached;
+            } else {
+                try {
+                    this.selectedResult = await getItemById(numericId);
+                } catch (error) {
+                    console.error('Помилка читання запису з IndexedDB:', error);
+                    this.dbError = 'Не вдалося завантажити деталі спроби з бази даних.';
+                }
+            }
+        },
+
+        // Видалення поточної спроби зі сторінки деталей і повернення до списку
+        async deleteSelectedResult(id) {
+            await this.deleteResult(id);
+            this.navigate('/results');
+        },
+
+        // Визначає поточний маршрут за location.hash та викликає відповідну view-функцію
+        handleRouteChange() {
+            const path = window.location.hash.slice(1) || '/';
+            const matched = matchRoute(path);
+
+            if (matched) {
+                matched.view(this, matched.params);
+            } else {
+                this.stopTimer();
+                this.notFoundPath = path;
+                this.currentView = 'not-found';
+            }
+        },
+
+        // Програмний перехід на маршрут SPA через оновлення location.hash  
+        navigate(rawPath) {
+            const cleanPath = rawPath.startsWith('#') ? (rawPath.slice(1) || '/') : rawPath;
+            const targetHash = '#' + cleanPath;
+
+            if (window.location.hash === targetHash) {
+                this.handleRouteChange();
+            } else {
+                window.location.hash = targetHash;
+            }
+        },
+
+        // Перехоплення кліків по внутрішніх посиланнях із атрибутом data-link
+        handleLinkClick(event) {
+            const link = event.target.closest('a[data-link]');
+            if (!link) return;
+
+            event.preventDefault();
+            const href = link.getAttribute('href');
+            if (href) {
+                this.navigate(href);
+            }
+        },
+
        async loadResults() {
             try {
                 const items = await getAllItems();
@@ -383,6 +551,7 @@ const quizApp = Vue.createApp({
         },
 
         async saveResult() {
+            const categoryObj = this.categories.find(c => c.id === this.selectedCategory);
             const newResult = {
                 date: new Date().toLocaleString('uk-UA', {
                     day: '2-digit',
@@ -392,7 +561,8 @@ const quizApp = Vue.createApp({
                     minute: '2-digit'
                 }),
                 score: this.score,
-                total: this.quizQuestions.length
+                total: this.quizQuestions.length,
+                category: categoryObj ? categoryObj.name : 'Будь-яка категорія'
             };
 
             try {
@@ -416,8 +586,10 @@ const quizApp = Vue.createApp({
 
 
         async loadQuizData() {
+            this.isLoadingQuiz = true;
             try {
-                const response = await fetch('https://opentdb.com/api.php?amount=10&type=multiple', { cache: 'no-store' });
+                const categoryParam = this.selectedCategory ? `&category=${this.selectedCategory}` : '';
+                const response = await fetch(`https://opentdb.com/api.php?amount=10&type=multiple${categoryParam}`, { cache: 'no-store' });
                 
                 if (!response.ok) {
                     throw new Error(`Помилка сервера: код ${response.status}`);
@@ -449,13 +621,16 @@ const quizApp = Vue.createApp({
             } catch (error) {
                 console.error('Деталі помилки для розробника:', error);
                 alert("Не вдалося завантажити питання вікторини. Будь ласка, перевірте інтернет-з'єднання.");
+            }finally {
+                this.isLoadingQuiz = false;
             }
         }
     },
    async mounted() {
-
-        this.initTimerCanvas();
         document.addEventListener('visibilitychange', this.handleVisibilityChange);
+        document.addEventListener('click', this.handleLinkClick);
+        window.addEventListener('hashchange', this.handleRouteChange);
+
         try {
             await migrateFromLocalStorage();
             await this.loadResults();
@@ -463,328 +638,21 @@ const quizApp = Vue.createApp({
             console.error('Помилка ініціалізації IndexedDB:', error);
             this.dbError = 'Не вдалося відкрити локальну базу даних. Можливо, IndexedDB заблокована налаштуваннями браузера.';
         }
-        this.loadQuizData();
+
+        this.handleRouteChange();
     },
 
     // Коректне очищення ресурсів при знищенні екземпляра Vue
     beforeUnmount() {
         this.stopTimer();
         document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+        document.removeEventListener('click', this.handleLinkClick);
+        window.removeEventListener('hashchange', this.handleRouteChange);
     }
 
 });
-quizApp.mount('main');
+quizApp.mount('#app');
 
-/*функцію рендеру (renderQuestions), ручне отримання даних та 
-   обробники подій (addEventListener) замінено реактивним компонентом Vue 
-   та директивою v-for.
 
-const staticExample = document.querySelector('#static-example');
-if (staticExample) {
-    staticExample.remove();
-}
 
-const API_URL = 'https://opentdb.com/api.php?amount=10&type=multiple';
-
-
-
-// Отримую питання для вікторини з публічного API: Open Trivia Database
-async function loadQuizData() {
-    console.log('Починаємо завантаження даних...');
-    
-    const submitBtn = document.querySelector('#submit-btn');
-
-    if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Завантаження...';
-    }
-
-
-    try {
-        const response = await fetch(API_URL, { cache: 'no-store' });
-
-        if (!response.ok) {
-            throw new Error(`Помилка сервера: код ${response.status}`);
-        }
-
-        console.log('Статус HTTP перевірено, все ОК!');
-
-        const data = await response.json();
-        console.log('Отримані дані з API:', data);
-
-        quizQuestions.length = 0; 
-
-        for (const item of data.results) {
-            const qText = decodeHTML(item.question);
-            const correct = decodeHTML(item.correct_answer);
-            const incorrect = item.incorrect_answers.map(ans => decodeHTML(ans));
-
-            const allOptions = [...incorrect, correct];
-            
-            allOptions.sort(() => Math.random() - 0.5);
-
-            quizQuestions.push({
-                question: qText,
-                options: allOptions,
-                answer: correct
-            });
-        }
-        renderQuestions(quizQuestions);
-
-        const firstQ = quizQuestions[0];
-        const questionTitle = document.querySelector('#current-question p');
-        if (questionTitle) questionTitle.textContent = firstQ.question;
-        
-        const radioInputs = document.querySelectorAll('#current-question input[type="radio"]');
-        const radioLabels = document.querySelectorAll('#current-question label');
-        
-        for (let i = 0; i < radioInputs.length; i++) {
-            radioInputs[i].value = firstQ.options[i];
-            radioLabels[i].textContent = firstQ.options[i];
-        }
-
-    } catch (error) {
-        console.error('Деталі помилки для розробника:', error);
-
-        const questionsSection = document.querySelector('#all-questions-section');
-        
-        let errorMsg = document.querySelector('#error-message');
-        if (!errorMsg) {
-            errorMsg = document.createElement('p');
-            errorMsg.id = 'error-message';
-            errorMsg.style.color = '#b12323';
-            errorMsg.style.fontWeight = 'bold';
-            errorMsg.style.textAlign = 'center';
-            errorMsg.style.fontSize = '1.2rem';
-            
-            questionsSection.prepend(errorMsg); 
-        }
-        errorMsg.textContent = 'Не вдалося завантажити питання вікторини. Будь ласка, перевірте інтернет-з\'єднання та спробуйте пізніше.';
-        
-
-        let retryBtn = document.querySelector('#retry-btn');
-        if (!retryBtn) {
-            retryBtn = document.createElement('button');
-            retryBtn.id = 'retry-btn';
-            retryBtn.textContent = 'Спробувати знову';
-            retryBtn.style.display = 'block';
-            retryBtn.style.margin = '10px auto';
-            
-            
-            retryBtn.addEventListener('click', () => {
-                errorMsg.remove();
-                retryBtn.remove();
-                loadQuizData();
-            });
-            errorMsg.after(retryBtn);
-        }
-
-        const currentQuestionSection = document.querySelector('#current-question');
-        if (currentQuestionSection) {
-            currentQuestionSection.style.display = 'none';
-        }
-    }finally {
-        if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Відповісти';
-        }
-    }
-}
-    loadQuizData();
-
-const listContainer = document.querySelector('#questions-list');
-
-
-//Функція рендеру: очищає контейнер і динамічно
-// виводить список питань вікторини на сторінку.
-function renderQuestions(questions) {
-    listContainer.innerHTML = '';
-
-    for (const item of questions) {
-    const listItem = document.createElement('li');
-        listItem.textContent = item.question;
-
-        listItem.dataset.answer = item.answer;
-
-        if (Array.isArray(item.answer)) {
-            listItem.classList.add('multiple-choice'); 
-        } else {
-            listItem.classList.add('answered');  
-        }
-
-        listContainer.append(listItem);
-    }
-
-const countElement = document.querySelector('#questions-count');
-    if (countElement) {
-        countElement.textContent = `Кількість питань: ${questions.length}`;
-    }
-
-}
-renderQuestions(quizQuestions);
-
-
-// Функція перебирає масив питань вікторини, порівнює жорстко задану 
-// відповідь користувача з правильними варіантами та виводить результат у консоль.
-function checkAnswers() {
-    console.log("=== Запуск вікторини ===");
-    
-    const userAnswer = "українською"; 
-    
-    for (const item of quizQuestions) {
-        console.log(`Питання: ${item.question}`);
-        console.log(`Відповідь гравця: ${userAnswer}`);
-        
-        let isCorrect = false;
-
-        if (Array.isArray(item.answer)) {
-    
-            if (item.answer.includes(userAnswer)) {
-                isCorrect = true;
-            }
-        } else {
-            if (userAnswer === item.answer) {
-                isCorrect = true;
-            }
-        }
-        
-        if (isCorrect) {
-            console.log("Результат: правильно");
-        } else {
-            console.log("Результат: неправильно");
-        }
-        
-        console.log("---------------------------");
-    }
-}
-checkAnswers();
-
-// Стрілкова функція для обчислення відсотка правильних відповідей.
-// Приймає кількість правильних відповідей та загальну кількість питань, повертаючи округлений відсоток.
-const calcScorePercent = (correctCount, total) => Math.round(correctCount / total * 100);
-
-//До прикладу 8 з 10 правильні
-const finalScore = calcScorePercent(8, 10);
-console.log(`Відсоток правильних відповідей: ${finalScore}%`);
-
-
-let currentQuestionIndex = 0; 
-
-
-const historyAttempts = [];
-
-const form = document.querySelector('#quiz-form');
-
-const submitBtn = document.querySelector('#submit-btn');
-const nextBtn = document.querySelector('#next-btn');
-
-const historyContainer = document.querySelector('.history-grid');
-
-
-// Обробник надсилання форми: зупиняє перезавантаження, перевіряє відповідь, 
-// зберігає результат в історію та перемикає кнопки вікторини
-form.addEventListener('submit', (event) => {
-    event.preventDefault();
-
-
-    const selectedRadio = document.querySelector('input[name="question1"]:checked');
-
-    const userAnswer = selectedRadio.value;
-
-    
-    const currentQuestionObj = quizQuestions[currentQuestionIndex];
-    let isCorrect = false;
-    
-
-    if (Array.isArray(currentQuestionObj.answer)) {
-        isCorrect = currentQuestionObj.answer.includes(userAnswer);
-    } else {
-        isCorrect = (userAnswer === currentQuestionObj.answer);
-    }
-
-    const newAttempt = {
-        date: new Date().toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }), 
-        result: isCorrect ? "1/1 балів" : "0/1 балів"
-    };
-
-    historyAttempts.push(newAttempt);
-
-    renderHistory(historyAttempts);
-    
-    submitBtn.style.display = 'none';
-    nextBtn.style.display = 'block';
-
-    console.log(`Користувач обрав ${userAnswer}`); 
-});
-
-// Обробник другої події, очищає форму та повертає інтерфейс 
-// до початкового стану для наступного питання
-nextBtn.addEventListener('click', () => {
-
-    currentQuestionIndex++; 
-
-    if (currentQuestionIndex < quizQuestions.length) {
-        
-        const currentObj = quizQuestions[currentQuestionIndex];
-
-        const questionTitle = document.querySelector('#current-question p');
-        if (questionTitle) {
-            questionTitle.textContent = currentObj.question;
-        }
-
-        const radioInputs = document.querySelectorAll('#current-question input[type="radio"]');
-        const radioLabels = document.querySelectorAll('#current-question label');
-
-        for (let i = 0; i < radioInputs.length; i++) {
-            if (currentObj.options[i]) {
-                radioInputs[i].value = currentObj.options[i];
-                radioLabels[i].textContent = currentObj.options[i];
-            }
-        }
-
-        form.reset();
-        nextBtn.style.display = 'none';
-        submitBtn.style.display = 'block';
-
-        console.log('Інтерфейс скинуто, готові до наступного питання!');
-    } else {
-        console.log('Вікторину завершено!');
-        const questionTitle = document.querySelector('#current-question p');
-        if (questionTitle) {
-            questionTitle.textContent = "Вікторину завершено! Дякуємо за участь.";
-        }
-        
-        const optionsContainer = document.querySelector('.options');
-        if (optionsContainer) {
-            optionsContainer.style.display = 'none';
-        }
-
-        form.reset();
-        nextBtn.style.display = 'none';
-        submitBtn.style.display = 'none';
-    }
-});
-
-
-function renderHistory(attempts) {
-    historyContainer.innerHTML = '';
-
-    for (let i = 0; i < attempts.length; i++) {
-        const attempt = attempts[i];
-        
-        const article = document.createElement('article');
-        
-        const h3 = document.createElement('h3');
-        h3.textContent = `Спроба ${i + 1}: ${attempt.date}`;
-        
-        const p = document.createElement('p');
-        p.textContent = `Результат: ${attempt.result}`;
-        
-        article.append(h3);
-        article.append(p);
-        
-        historyContainer.append(article);
-    }
-}
-    */
 
