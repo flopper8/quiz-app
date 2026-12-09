@@ -1,0 +1,112 @@
+[
+  {
+    "id": 1,
+    "category": "9",
+    "question": "Яка планета Сонячної системи є найбільшою за розміром?",
+    "correct_answer": "Юпітер",
+    "incorrect_answers": [
+      "Сатурн",
+      "Нептун",
+      "Уран"
+    ]
+  },
+  {
+    "id": 2,
+    "category": "9",
+    "question": "Скільки океанів виділяють на Землі в сучасній географії?",
+    "correct_answer": "5",
+    "incorrect_answers": [
+      "4",
+      "6",
+      "3"
+    ]
+  },
+  {
+    "id": 3,
+    "category": "18",
+    "question": "Що означає абревіатура HTTP?",
+    "correct_answer": "HyperText Transfer Protocol",
+    "incorrect_answers": [
+      "High Transfer Text Process",
+      "Hyperlink Transmission Program",
+      "Host Transfer Terminal Protocol"
+    ]
+  },
+  {
+    "id": 4,
+    "category": "18",
+    "question": "Який HTTP статус-код повертає сервер, якщо запитуваний ресурс не знайдено?",
+    "correct_answer": "404",
+    "incorrect_answers": [
+      "200",
+      "500",
+      "403"
+    ]
+  },
+  {
+    "id": 5,
+    "category": "21",
+    "question": "Скільки гравців однієї команди одночасно перебувають на футбольному полі під час офіційного матчу?",
+    "correct_answer": "11",
+    "incorrect_answers": [
+      "10",
+      "9",
+      "12"
+    ]
+  },
+  {
+    "id": 6,
+    "category": "21",
+    "question": "У якому виді спорту використовується термін «ейс» для подачі навиліт?",
+    "correct_answer": "Великий теніс",
+    "incorrect_answers": [
+      "Баскетбол",
+      "Хокей",
+      "Бокс"
+    ]
+  },
+  {
+    "id": 7,
+    "category": "23",
+    "question": "У якому році було прийнято Акт проголошення незалежності України?",
+    "correct_answer": "1991",
+    "incorrect_answers": [
+      "1990",
+      "1996",
+      "1989"
+    ]
+  },
+  {
+    "id": 8,
+    "category": "23",
+    "question": "Хто був першим космонавтом незалежної України?",
+    "correct_answer": "Леонід Каденюк",
+    "incorrect_answers": [
+      "Павло Попович",
+      "Георгій Береговий",
+      "Сергій Корольов"
+    ]
+  },
+  {
+    "id": 9,
+    "category": "27",
+    "question": "Яка тварина є найшвидшою серед наземних ссавців?",
+    "correct_answer": "Гепард",
+    "incorrect_answers": [
+      "Лев",
+      "Антилопа гну",
+      "Леопард"
+    ]
+  },
+  {
+    "id": 10,
+    "category": "27",
+    "question": "Яка найбільша тварина мешкає на Землі?",
+    "correct_answer": "Синій кит",
+    "incorrect_answers": [
+      "Африканський слон",
+      "Кашалот",
+      "Біла акула"
+    ]
+  }
+]

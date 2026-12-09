@@ -585,27 +585,53 @@ const quizApp = Vue.createApp({
         },
 
 
-        async loadQuizData() {
+       async loadQuizData() {
             this.isLoadingQuiz = true;
             try {
-                const categoryParam = this.selectedCategory ? `&category=${this.selectedCategory}` : '';
-                const response = await fetch(`https://opentdb.com/api.php?amount=10&type=multiple${categoryParam}`, { cache: 'no-store' });
-                
-                if (!response.ok) {
-                    throw new Error(`Помилка сервера: код ${response.status}`);
-                }
-                
-                const data = await response.json();
-                
+                let rawItems = [];
 
-                this.quizQuestions = data.results.map(item => {
+                try {
+                    // 1. Спершу пробуємо отримати питання із зовнішнього API
+                    const extCategory = this.selectedCategory ? `&category=${this.selectedCategory}` : '';
+                    const extResponse = await fetch(
+                        `https://opentdb.com/api.php?amount=10&type=multiple${extCategory}`,
+                        {
+                            cache: 'no-store',
+                            signal: AbortSignal.timeout(4000)
+                        }
+                    );
+
+                    if (!extResponse.ok) {
+                        throw new Error(`Зовнішній API недоступний: ${extResponse.status}`);
+                    }
+
+                    const extData = await extResponse.json();
+                    if (extData.response_code !== 0 || !Array.isArray(extData.results) || extData.results.length === 0) {
+                        throw new Error(`Зовнішній API не повернув питання (код: ${extData.response_code})`);
+                    }
+
+                    rawItems = extData.results;
+                } catch (networkError) {
+                    // 2. Резервний сценарій: якщо немає інтернету чи API впав — беремо з localhost
+                    console.warn('Зовнішній API недоступний, завантажуємо локальний резерв:', networkError.message);
+                    const localCategory = this.selectedCategory ? `?category=${this.selectedCategory}` : '';
+                    const localResponse = await fetch(`/api/questions${localCategory}`, { cache: 'no-store' });
+
+                    if (!localResponse.ok) {
+                        throw new Error(`Помилка локального сервера: ${localResponse.status}`);
+                    }
+
+                    rawItems = await localResponse.json();
+                }
+
+                this.quizQuestions = rawItems.map(item => {
                     const qText = decodeHTML(item.question);
                     const correct = decodeHTML(item.correct_answer);
                     const incorrect = item.incorrect_answers.map(ans => decodeHTML(ans));
-                    
+
                     const allOptions = [...incorrect, correct];
                     allOptions.sort(() => Math.random() - 0.5);
-                    
+
                     return {
                         question: qText,
                         options: allOptions,
@@ -617,11 +643,10 @@ const quizApp = Vue.createApp({
                 this.timeLeft = this.quizQuestions[0]?.timeLimit || QUESTION_TIME_LIMIT;
                 this.drawTimer();
                 this.startTimer();
-
             } catch (error) {
                 console.error('Деталі помилки для розробника:', error);
-                alert("Не вдалося завантажити питання вікторини. Будь ласка, перевірте інтернет-з'єднання.");
-            }finally {
+                alert('Не вдалося завантажити питання ні з мережі, ні з локального сервера.');
+            } finally {
                 this.isLoadingQuiz = false;
             }
         }
